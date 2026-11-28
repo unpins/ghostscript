@@ -23,7 +23,7 @@
      void *minst = NULL;
 --- a/psi/unpin_scripts.c
 +++ b/psi/unpin_scripts.c
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,465 @@
 +/* The shell scripts ghostscript installs next to gs (ps2pdf, pdf2ps, eps2eps,
 +   gslp, ...) only rewrite the command line and exec gs. Run under one of those
 +   names, gs builds the same argv itself, so no shell is needed. Each case
@@ -65,13 +65,25 @@
 +    return s;
 +}
 +
++static char *xstrdup(const char *a)
++{
++    return xconcat(a, "");
++}
++
++static int is_sep(char c)
++{
++#ifdef _WIN32
++    return c == '/' || c == '\\';
++#else
++    return c == '/';
++#endif
++}
++
 +static const char *script_last_sep(const char *p)
 +{
-+    const char *s = strrchr(p, '/');
-+#ifdef _WIN32
-+    const char *b = strrchr(p, '\\');
-+    if (b && (!s || b > s)) s = b;
-+#endif
++    const char *s = NULL;
++    for (; *p; p++)
++        if (is_sep(*p)) s = p;
 +    return s;
 +}
 +
@@ -83,9 +95,8 @@
 +    size_t n, k;
 +    while (1) {                         /* trailing slashes, as basename(1) */
 +        n = strlen(path);
-+        if (n > 1 && path[n - 1] == '/') {
-+            char *t = malloc(n);
-+            memcpy(t, path, n - 1);
++        if (n > 1 && is_sep(path[n - 1])) {
++            char *t = xstrdup(path);
 +            t[n - 1] = 0;
 +            path = t;
 +        } else
@@ -93,7 +104,7 @@
 +    }
 +    {
 +        const char *s = script_last_sep(path);
-+        b = strdup(s && s[1] ? s + 1 : path);
++        b = xstrdup(s && s[1] ? s + 1 : path);
 +    }
 +    n = strlen(b);
 +    k = suffix ? strlen(suffix) : 0;
@@ -108,13 +119,19 @@
 +    return n >= k && strcmp(s + n - k, suf) == 0;
 +}
 +
-+/* The name gs was run as: no directory, no .exe. */
++/* The name gs was run as: no directory, no .exe; lowercased where the
++   filesystem ignores case, since `PS2PDF` runs ps2pdf there. */
 +static const char *script_name(const char *argv0)
 +{
 +    const char *s = script_last_sep(argv0);
-+    char *n = strdup(s ? s + 1 : argv0);
++    char *n = xstrdup(s ? s + 1 : argv0);
 +    size_t k = strlen(n);
-+    if (k > 4 && (strcmp(n + k - 4, ".exe") == 0 || strcmp(n + k - 4, ".EXE") == 0))
++#if defined(_WIN32) || defined(__APPLE__)
++    char *c;
++    for (c = n; *c; c++)
++        if (*c >= 'A' && *c <= 'Z') *c += 'a' - 'A';
++#endif
++    if (k > 4 && strcmp(n + k - 4, ".exe") == 0)
 +        n[k - 4] = 0;
 +    return n;
 +}
@@ -122,16 +139,14 @@
 +/* `date` in the C locale: "Thu Nov 27 17:55:00 UTC 2026". */
 +static const char *script_date(void)
 +{
-+    static char buf[128];
-+    char day[8], rest[96];
++    static char buf[160];
++    char head[16], rest[128];
 +    time_t t = time(NULL);
 +    struct tm *tm = localtime(&t);
-+    if (!tm) return "";
-+    strftime(buf, 16, "%a %b ", tm);
-+    snprintf(day, sizeof day, "%2d", tm->tm_mday);
-+    strftime(rest, sizeof rest, " %H:%M:%S %Z %Y", tm);
-+    strcat(buf, day);
-+    strcat(buf, rest);
++    if (!tm || !strftime(head, sizeof head, "%a %b", tm)
++            || !strftime(rest, sizeof rest, "%H:%M:%S %Z %Y", tm))
++        return "";
++    snprintf(buf, sizeof buf, "%s %2d %s", head, tm->tm_mday, rest);
 +    return buf;
 +}
 +
@@ -174,13 +189,12 @@
 +    if (argc < 1 || !argv[0])
 +        return SCRIPT_NONE;
 +    me = script_name(argv[0]);
-+    gs = argv[0];
++    gs = "gs";                         /* upstream's GS_EXECUTABLE, shown in %%Invocation */
 +
 +    /* The printer front ends of gslp.ps. */
 +    {
 +        static const char *const lp[][3] = {
 +            { "gslp", "epson", "-r180" },
-+            { "gsbj", "bj10e", "-r180" },
 +            { "gsdj", "deskjet", "-r300" },
 +            { "gsdj500", "djet500", "-r300" },
 +            { "gslj", "laserjet", "-r300" },
@@ -261,7 +275,7 @@
 +        }
 +        if (!*dscfile) {
 +            /* sed 's,\.[^/.]*,,' then .dsc */
-+            char *d = strdup(pdffile), *dot = strchr(d, '.');
++            char *d = xstrdup(pdffile), *dot = strchr(d, '.');
 +            if (dot) {
 +                char *e = dot + 1;
 +                while (*e && *e != '/' && *e != '.') e++;
@@ -361,7 +375,7 @@
 +        if (level || strcmp(me, "ps2pdfwr") == 0) {
 +            struct script_args in = { 0, 0, NULL };
 +            const char *infile, *outfile;
-+            sa_push(&in, argv[0]);
++            sa_push(&in, gs);
 +            if (level) {
 +                sa_push(&in, xconcat("-dCompatibilityLevel=", level));
 +                sa_push(&in, "-dWriteXRefStm=false");

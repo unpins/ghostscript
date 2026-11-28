@@ -1,3 +1,9 @@
+MSYS2's 001-mingw-build.patch for ghostscript 10.08.0, verbatim:
+https://github.com/msys2/MINGW-packages/blob/de381e6b4100/mingw-w64-ghostscript/001-mingw-build.patch
+
+Upstream builds Windows only with MSVC; this adds a mingw target to the
+unix makefiles. mingw-cross.patch adapts it to a cross build.
+
 --- a/base/gp_mswin.c
 +++ b/base/gp_mswin.c
 @@ -740,7 +740,7 @@

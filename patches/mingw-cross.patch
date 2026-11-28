@@ -1,0 +1,56 @@
+Cross-building on top of MSYS2's mingw-build.patch, which builds natively.
+
+- unix-aux.mak: MSYS2 links mkromfs and the other aux tools with the
+  Windows platform objects (MINGW_BUILD); here they run on the build host,
+  so they keep the unix ones. MINGW_AUX_IS_HOST is never set.
+- gp_wgetv.c: an external fabsf (see the comment there).
+- mingwlib.mak: the Windows objects' missing $(MAKEDIRS) prerequisite.
+
+diff --git a/base/gp_wgetv.c b/base/gp_wgetv.c
+index ad97de6..2187368 100644
+--- a/base/gp_wgetv.c
++++ b/base/gp_wgetv.c
+@@ -217,3 +217,8 @@ gp_serialnumber(void)
+ 
+     return (int)(gs_serialnumber);
+ }
++
++/* mingw-w64 defines fabsf only inline in math.h and gs builds with
++   -fno-builtin, so gxpcmap.c's call stays external. */
++float fabsf(float x);
++float fabsf(float x) { return __builtin_fabsf(x); }
+diff --git a/base/mingwlib.mak b/base/mingwlib.mak
+index 8169013..28c293e 100644
+--- a/base/mingwlib.mak
++++ b/base/mingwlib.mak
+@@ -82,4 +82,8 @@ $(GLOBJ)gp_mspol.$(OBJ): $(GLSRC)gp_mspol.c $(AK)\
+  $(gx_h) $(gp_h) $(gpcheck_h)
+ 	$(GLCC) $(GLO_)gp_mspol.$(OBJ) $(C_) $(GLSRC)gp_mspol.c
+ 
++# These objects lack upstream's $(MAKEDIRS) prerequisite: under make -j,
++# obj/ may not exist yet.
++$(GLOBJ)gp_mswin.$(OBJ) $(GLOBJ)gp_winfs.$(OBJ) $(AUX)gp_winfs.$(OBJ) $(AUX)gp_winfs2.$(OBJ) $(GLOBJ)gp_wgetv.$(OBJ) $(GLOBJ)gp_wpapr.$(OBJ) $(GLOBJ)gp_mshdl.$(OBJ) $(GLOBJ)gp_msprn.$(OBJ) $(GLOBJ)gp_mspol.$(OBJ) $(GLOBJ)gp_ntfs.$(OBJ) $(GLOBJ)gp_win32.$(OBJ) $(GLOBJ)gp_wsync.$(OBJ): $(MAKEDIRS)
++
+ # end of mingwlib.mak
+diff --git a/base/unix-aux.mak b/base/unix-aux.mak
+index e43f572..f263744 100644
+--- a/base/unix-aux.mak
++++ b/base/unix-aux.mak
+@@ -86,7 +86,7 @@ $(GENHT_XE): $(GLSRC)genht.c $(AK) $(GENHT_DEPS) $(UNIX_AUX_MAK) $(MAKEDIRS)
+ # To get GS to use the system zlib, you remove/hide the gs/zlib directory
+ # which means that the mkromfs build can't find the zlib source it needs.
+ # So it's split into two targets, one using the zlib source directly.....
+-ifeq ($(MINGW_BUILD), 1)
++ifeq ($(MINGW_AUX_IS_HOST), 1)
+     MKROMFS_OBJS_0=$(MKROMFS_ZLIB_OBJS) $(AUX)gpmisc.$(OBJ) $(AUX)gp_getnv.$(OBJ) \
+         $(AUX)gscdefs.$(OBJ)  $(AUX)gp_ntfs.$(OBJ) $(AUX)gp_mswin.$(OBJ) $(AUX)gp_winfs.$(OBJ) $(AUX)gp_winfs2.$(OBJ) \
+         $(AUX)gp_stdib.$(OBJ) $(AUX)gsutil.$(OBJ) $(AUX)memento.$(OBJ)
+@@ -102,7 +102,7 @@ $(MKROMFS_XE)_0: $(GLSRC)mkromfs.c $(MKROMFS_COMMON_DEPS) $(MKROMFS_OBJS_0) $(UN
+ # .... and one using the zlib library linked via the command line
+ # (here two, MINGW has a different set of dependencies,
+ # most notably gp_ntfs and gp_utf8)
+-ifeq ($(MINGW_BUILD), 1)
++ifeq ($(MINGW_AUX_IS_HOST), 1)
+     MKROMFS_OBJS_1=$(GLOBJ)gp_ntfs.$(OBJ) $(GLOBJ)gp_utf8.$(OBJ) $(GLOBJ)gp_winfs.$(OBJ) \
+         $(GLOBJ)gpmisc.$(OBJ) $(GLOBJ)gp_wgetv.$(OBJ) $(GLOBJ)gscdefs.$(OBJ)
+ else

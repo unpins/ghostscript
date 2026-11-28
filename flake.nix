@@ -21,7 +21,7 @@
       lib = unpins-lib.lib;
 
       aliases = [
-        "eps2eps" "gsbj" "gsdj" "gsdj500" "gslj" "gslp" "gsnd"
+        "eps2eps" "gsdj" "gsdj500" "gslj" "gslp" "gsnd"
         "pdf2ps" "pf2afm" "pfbtopfa" "printafm" "ps2ascii" "ps2epsi"
         "ps2pdf" "ps2pdf12" "ps2pdf13" "ps2pdf14" "ps2pdfwr" "ps2ps"
         # upstream ships no page for these three
@@ -56,7 +56,7 @@
             make install-libdata DESTDIR=$TMPDIR/libdata >/dev/null
             libdir=$(find $TMPDIR/libdata -type d -name lib -path '*/ghostscript/*')
             libfiles=$(cd $libdir && ls | tr '\n' ' ')
-            [ -n "$libfiles" ] && [ -f $libdir/gslp.ps ]
+            [ -f $libdir/gslp.ps ]
             makeFlagsArray+=("EXTRA_INIT_FILES=$libfiles")
           '' + p.lib.optionalString (p.stdenv.buildPlatform.config == p.stdenv.hostPlatform.config) ''
             # Not a cross build (darwin): the build-host tools (mkromfs) get the
@@ -66,10 +66,13 @@
           postInstall = ''
             mkdir -p $fonts
             # only gs is shipped; the two printer-spooler setup scripts are not
-            # wrappers of gs, and dvipdf runs TeX's dvips (README: Not included)
+            # wrappers of gs; dvipdf runs TeX's dvips and gsbj's device isn't
+            # built (README: Not included)
             find $out/bin -mindepth 1 ! -name gs ! -name gs.exe -delete
-            find $man/share/man -name 'dvipdf.1*' -delete
+            find $man/share/man \( -name 'dvipdf.1*' -o -name 'gsbj.1*' \) -delete
           '';
+          # bash is only there for the scripts' shebangs
+          buildInputs = builtins.filter (d: !(p.lib.hasPrefix "bash" (d.pname or ""))) o.buildInputs;
         });
     in
     lib.mkStandaloneFlake {
@@ -117,6 +120,10 @@
             sed -i 's/-Werror=declaration-after-statement//' configure configure.ac
           '';
         } // p.lib.optionalAttrs full {
+          # nixpkgs lists cups here for cups-config, which CUPSCONFIG already
+          # names; overriding cups bypasses splicing, so the target cups and
+          # what it propagates (an xz the build host can't run) go on PATH.
+          nativeBuildInputs = builtins.filter (d: d != cups) o.nativeBuildInputs;
           # AC_PATH_X links its probe with a bare -lX11, which a static libX11
           # (needs xcb/Xau/Xdmcp) fails.
           configureFlags = o.configureFlags ++ [
@@ -142,27 +149,12 @@
           x11Support = false;
           inherit jbig2dec;
         })).overrideAttrs (o: {
-          patches = o.patches ++ [ ./patches/mingw-build.patch ];
-          # MSYS2 builds natively and links mkromfs with the Windows platform
-          # objects; here it runs on the build host, so keep the unix ones.
-          postPatch = (o.postPatch or "") + ''
-            sed -i 's/^ifeq (\$(MINGW_BUILD), 1)$/ifeq ($(MINGW_AUX_IS_HOST), 1)/' base/unix-aux.mak
-            grep -q MINGW_AUX_IS_HOST base/unix-aux.mak
-            # its Windows objects lack upstream's $(MAKEDIRS) prerequisite, a
-            # race under make -j: obj/ may not exist yet
-            # mingw-w64 defines fabsf only inline in math.h, and gs builds with
-            # -fno-builtin, so gxpcmap.c's call stays external; give it a
-            # body in a Windows-only file that doesn't include math.h.
-            echo 'float fabsf(float x); float fabsf(float x) { return __builtin_fabsf(x); }' >> base/gp_wgetv.c
-            echo '$(GLOBJ)gp_mswin.$(OBJ) $(GLOBJ)gp_winfs.$(OBJ) $(AUX)gp_winfs.$(OBJ) $(AUX)gp_winfs2.$(OBJ) $(GLOBJ)gp_wgetv.$(OBJ) $(GLOBJ)gp_wpapr.$(OBJ) $(GLOBJ)gp_mshdl.$(OBJ) $(GLOBJ)gp_msprn.$(OBJ) $(GLOBJ)gp_mspol.$(OBJ) $(GLOBJ)gp_ntfs.$(OBJ) $(GLOBJ)gp_win32.$(OBJ) $(GLOBJ)gp_wsync.$(OBJ): $(MAKEDIRS)' >> base/mingwlib.mak
-          '';
+          patches = o.patches ++ [ ./patches/mingw-build.patch ./patches/mingw-cross.patch ];
           # the mingw openjpeg headers mark the API dllimport unless told the
           # library is static
           env = (o.env or { }) // {
             NIX_CFLAGS_COMPILE = (o.env.NIX_CFLAGS_COMPILE or "") + " -DOPJ_STATIC";
           };
-          # bash is only there for the scripts' shebangs
-          buildInputs = builtins.filter (d: !(c.lib.hasPrefix "bash" (d.pname or ""))) o.buildInputs;
         });
     };
 }
