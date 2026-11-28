@@ -21,7 +21,7 @@
       lib = unpins-lib.lib;
 
       aliases = [
-        "dvipdf" "eps2eps" "gsbj" "gsdj" "gsdj500" "gslj" "gslp" "gsnd"
+        "eps2eps" "gsbj" "gsdj" "gsdj500" "gslj" "gslp" "gsnd"
         "pdf2ps" "pf2afm" "pfbtopfa" "printafm" "ps2ascii" "ps2epsi"
         "ps2pdf" "ps2pdf12" "ps2pdf13" "ps2pdf14" "ps2pdfwr" "ps2ps"
         # upstream ships no page for these three
@@ -66,8 +66,9 @@
           postInstall = ''
             mkdir -p $fonts
             # only gs is shipped; the two printer-spooler setup scripts are not
-            # wrappers of gs (README: Not included)
+            # wrappers of gs, and dvipdf runs TeX's dvips (README: Not included)
             find $out/bin -mindepth 1 ! -name gs ! -name gs.exe -delete
+            find $man/share/man -name 'dvipdf.1*' -delete
           '';
         });
     in
