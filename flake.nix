@@ -52,6 +52,27 @@
                 url = "mirror://sourceforge/gs-fonts/ghostscript-fonts-std-8.11.tar.gz";
                 hash = "sha256-DrbzVhGfLkmyVjIQhS4X9X+dzFdV81Cmmkag1kGgxAE=";
               };
+            } {
+              # The tarball has no license file, and the headers of Charter and
+              # Utopia predate their grants: ghostscript's Fontmap.GS has the terms.
+              pname = "ghostscript-fonts-other";
+              version = "6.0";
+              license = [
+                "Bitstream-Charter" "Adobe-Utopia" "GPL-2.0-or-later" "OFL-1.1"
+                "LicenseRef-PublicDomain"
+                # Thomas Wolff's Hershey fonts: "freeware", not to be sold.
+                "LicenseRef-Hershey-Wolff"
+              ];
+              src = p.buildPackages.fetchurl {
+                url = "mirror://gnu/ghostscript/gnu-gs-fonts-other-6.0.tar.gz";
+                hash = "sha256-gUbMzEaZ/p2rhBRGvdFwOfR2nJA+zrVECRiLkgdUqrM=";
+              };
+              texts = [ (p.buildPackages.runCommand "Fontmap.GS-notices" { } ''
+                tar xOf ${o.src} --wildcards '*/Resource/Init/Fontmap.GS' \
+                  | sed -n '/X11R5 distribution/,/^\/Arial/p' | grep -v '^/Arial' > $out
+                for t in 'under all Bitstream' 'Adobe Copyright notice' 'contributed by URW' \
+                  'Open Font License' 'Public-domain fonts' 'not to be sold'; do grep -q "$t" $out; done
+              '') ];
             } ];
           };
           # nixpkgs builds the shared library (`so`); build and install gs.
