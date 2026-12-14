@@ -42,6 +42,18 @@
         in
         {
           patches = o.patches ++ [ ./patches/scripts-in-gs.patch ];
+          # In %rom%, through $fonts and not buildInputs.
+          passthru = (o.passthru or { }) // {
+            unpinComponents = [ {
+              pname = "ghostscript-fonts-std";
+              version = "8.11";
+              license = "GPL-2.0-only";
+              src = p.buildPackages.fetchurl {
+                url = "mirror://sourceforge/gs-fonts/ghostscript-fonts-std-8.11.tar.gz";
+                hash = "sha256-DrbzVhGfLkmyVjIQhS4X9X+dzFdV81Cmmkag1kGgxAE=";
+              };
+            } ];
+          };
           # nixpkgs builds the shared library (`so`); build and install gs.
           buildFlags = [ ];
           installTargets = [ "install" ];
